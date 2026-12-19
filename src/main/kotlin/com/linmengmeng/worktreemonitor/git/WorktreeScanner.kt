@@ -19,6 +19,12 @@ data class CommittedChange(
  */
 class WorktreeScanner(private val executor: GitCommandExecutor = GitCommandExecutor()) {
 
+    companion object {
+        /** 未跟踪文件行数统计的大小上限:超过按 0 行计(同 numstat 对二进制文件记 0 的口径),
+         *  避免自动刷新每轮把大文件/二进制产物全量读进内存 */
+        private const val MAX_UNTRACKED_SCAN_BYTES = 1L shl 20 // 1MB
+    }
+
     /** 发现 projectDir 所属仓库的全部 worktree */
     fun scanWorktrees(projectDir: Path): List<WorktreeInfo> {
         val result = executor.execute(projectDir, "worktree", "list", "--porcelain", "-z")
@@ -50,7 +56,11 @@ class WorktreeScanner(private val executor: GitCommandExecutor = GitCommandExecu
         var deleted = 0
         for (file in files) {
             if (file.untracked) {
-                val lines = runCatching { workDir.resolve(file.path).readLines().size }.getOrDefault(0)
+                val path = workDir.resolve(file.path)
+                val lines = runCatching {
+                    // status 与读取之间文件可能被删/变小,大小超限即跳过,不再全量读取
+                    if (java.nio.file.Files.size(path) <= MAX_UNTRACKED_SCAN_BYTES) path.readLines().size else 0
+                }.getOrDefault(0)
                 lineStats[file.path] = lines to 0
                 added += lines
             } else {
