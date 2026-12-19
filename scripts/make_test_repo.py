@@ -121,6 +121,7 @@ def main():
             print("已清理:", d)
     base.mkdir(parents=True)
     area.mkdir(parents=True)
+    main_repo.mkdir()
 
     init_main_repo(main_repo)
     add_worktrees(main_repo, economic, api, dashboard)

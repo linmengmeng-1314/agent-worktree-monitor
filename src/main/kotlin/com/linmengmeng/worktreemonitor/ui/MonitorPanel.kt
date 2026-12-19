@@ -84,7 +84,11 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
     private val settings = MonitorSettings.getInstance(project)
 
     private val worktreeListModel = DefaultListModel<WorktreeRow>()
-    private val worktreeList = JBList(worktreeListModel)
+
+    /** 右键菜单依赖当前选中项,须在弹出时动态构建;init 时赋值一次会永远读到空选中 */
+    private val worktreeList: JBList<WorktreeRow> = object : JBList<WorktreeRow>(worktreeListModel) {
+        override fun getComponentPopupMenu(): JPopupMenu = createBaseBranchMenu()
+    }
     private val fileTableModel = FileTableModel()
     private val fileTable = JBTable(fileTableModel)
     private val overlapTableModel = OverlapTableModel()
@@ -103,7 +107,6 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
         worktreeList.cellRenderer = WorktreeCellRenderer()
         worktreeList.selectionMode = ListSelectionModel.SINGLE_SELECTION
         worktreeList.addListSelectionListener { updateFileTable() }
-        worktreeList.componentPopupMenu = createBaseBranchMenu()
 
         fileTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         fileTable.columnModel.getColumn(0).cellRenderer = FilePathCellRenderer()
