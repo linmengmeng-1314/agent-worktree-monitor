@@ -31,6 +31,9 @@ class GitCommandExecutor {
             "worktree", "status", "diff", "show", "rev-parse", "merge-base", "ls-files", "log", "branch"
         )
 
+        /** worktree 二级子命令白名单:worktree 自带 remove/prune 等写操作,须再收一层 */
+        private val ALLOWED_WORKTREE_SUBCOMMANDS = setOf("list")
+
         /** 单条命令超时(毫秒) */
         private const val TIMEOUT_MS = 15_000L
     }
@@ -38,6 +41,7 @@ class GitCommandExecutor {
     fun execute(workDir: Path, vararg args: String): GitCommandResult {
         val subcommand = args.firstOrNull() ?: throw IllegalArgumentException("git 参数为空")
         require(subcommand in ALLOWED_SUBCOMMANDS) { "git 子命令不在只读白名单内: $subcommand" }
+        validateReadOnlyShape(subcommand, args)
 
         val commandLine = GeneralCommandLine("git", *args)
             .withWorkDirectory(workDir.toFile())
@@ -55,6 +59,26 @@ class GitCommandExecutor {
         val stdout = readFuture(stdoutFuture)
         val stderr = String(readFuture(stderrFuture), StandardCharsets.UTF_8)
         return GitCommandResult(process.exitValue(), stdout, stderr)
+    }
+
+    /**
+     * 二级校验:白名单内子命令自身的写形态也须挡住。
+     * - `git worktree <sub>`:仅 list 只读,remove/prune/move 等都会改磁盘;
+     * - `git branch <name>`:带非选项参数即创建/删除分支,只放行全选项形态(--all/--format 等)。
+     */
+    private fun validateReadOnlyShape(subcommand: String, args: Array<out String>) {
+        val rest = args.drop(1)
+        when (subcommand) {
+            "worktree" -> {
+                val sub = rest.firstOrNull()
+                require(sub in ALLOWED_WORKTREE_SUBCOMMANDS) {
+                    "git worktree 只允许只读子命令 ${ALLOWED_WORKTREE_SUBCOMMANDS.joinToString("/")}: $sub"
+                }
+            }
+            "branch" -> require(rest.all { it.startsWith("-") }) {
+                "git branch 只允许选项参数(--all/--format 等),拒绝创建/删除分支: ${rest.joinToString(" ")}"
+            }
+        }
     }
 
     /** 读取输出 Future;ExecutionException/CompletionException 自身 message 为 null,须解包真实原因 */
