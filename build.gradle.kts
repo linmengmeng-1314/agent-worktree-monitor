@@ -15,9 +15,10 @@ dependencies {
         if (localIde != null) {
             local(localIde)
         } else {
-            // 无本机 IDE 的环境(如 CI)远程下载 IU:与官方模板一致、解析可靠;
-            // intellijIdeaCommunity("2026.2.2") 在插件 2.19 下会解析到不存在的旧坐标 idea:ideaIC
-            intellijIdeaUltimate("2026.2.2")
+            // 无本机 IDE 的环境(如 CI)远程下载 IU,版本对齐 sinceBuild(编译用最老支持版本,
+            // 误用更新 API 会在 CI 编译期暴露);intellijIdeaCommunity 在插件 2.19 下
+            // 会解析到不存在的旧坐标 idea:ideaIC,故用 IU
+            intellijIdeaUltimate("2025.3")
         }
     }
 }
