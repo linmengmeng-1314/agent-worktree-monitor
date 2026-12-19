@@ -26,7 +26,7 @@ intellijPlatform {
     pluginConfiguration {
         name = "Agent Worktree Monitor"
         ideaVersion {
-            sinceBuild = "262"
+            sinceBuild = "253"
             untilBuild = provider { null }
         }
         // What's New(Marketplace)取 CHANGELOG.md 当前版本小节,避免每次发版手改两处
