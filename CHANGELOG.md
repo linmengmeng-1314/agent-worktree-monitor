@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.5
+
+- Compatibility: `since-build` lowered to 253 — the plugin now installs on IntelliJ IDEA 2025.3 and newer (previously required 2026.2+)
+- Fixed: the right-click base-branch menu is now built when it opens (it was constructed once at startup and never became usable)
+- Hardening: git whitelist second-level validation — `git worktree` only permits `list`; `git branch` rejects non-option arguments, blocking write forms such as worktree remove or branch creation
+- Performance: untracked-file line counting caps file size at 1 MB (larger files count as 0 lines), so auto refresh no longer reads large files fully into memory
+
 ## 0.2.4
 
 - Fixed: plugin icon now located at `META-INF/pluginIcon.svg` (required by the IDE; previously at the JAR root it always showed a placeholder plug)
