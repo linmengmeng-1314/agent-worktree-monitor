@@ -20,7 +20,7 @@ When several AI coding agents (Claude Code, Codex, OpenCode, ...) work in parall
 
 ## Requirements
 
-- IntelliJ IDEA 2026.2+ (build 262+), Community or Ultimate
+- IntelliJ IDEA 2025.3+ (build 253+), Community or Ultimate
 - Git ≥ 2.19 (requires `--porcelain -z` support)
 
 ## Install

@@ -20,7 +20,7 @@ IntelliJ IDEA 插件:多 Agent Git Worktree 代码变更监控面板。
 
 ## 环境要求
 
-- IntelliJ IDEA 2026.2+(build 262+),Community / Ultimate 均可
+- IntelliJ IDEA 2025.3+(build 253+),Community / Ultimate 均可
 - Git ≥ 2.19(需支持 `--porcelain -z`)
 
 ## 安装
