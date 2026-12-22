@@ -1,32 +1,38 @@
 package com.linmengmeng.worktreemonitor.ui
 
-import com.linmengmeng.worktreemonitor.domain.FileChange
-import com.linmengmeng.worktreemonitor.domain.FileStatus
-import com.linmengmeng.worktreemonitor.domain.MergedFileChange
-import com.linmengmeng.worktreemonitor.domain.WorktreeChange
-import com.linmengmeng.worktreemonitor.domain.WorktreeInfo
-import com.linmengmeng.worktreemonitor.domain.mergedFiles
-import com.linmengmeng.worktreemonitor.domain.statusText
-import com.linmengmeng.worktreemonitor.git.OverlapDetector
-import com.linmengmeng.worktreemonitor.git.OverlapItem
-import com.linmengmeng.worktreemonitor.git.WorktreeScanner
-import com.linmengmeng.worktreemonitor.service.DiffOpener
-import com.linmengmeng.worktreemonitor.settings.MonitorSettings
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionToolbar
+import com.intellij.openapi.actionSystem.DefaultActionGroup
+import com.intellij.openapi.actionSystem.Separator
 import com.intellij.openapi.application.ApplicationActivationListener
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.openapi.wm.IdeFrame
-import com.intellij.ui.components.JBCheckBox
+import com.intellij.ui.ListSpeedSearch
+import com.intellij.ui.OnePixelSplitter
+import com.intellij.ui.TableSpeedSearch
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.table.JBTable
+import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
+import com.linmengmeng.worktreemonitor.domain.FileStatus
+import com.linmengmeng.worktreemonitor.domain.MergedFileChange
+import com.linmengmeng.worktreemonitor.domain.WorktreeInfo
+import com.linmengmeng.worktreemonitor.domain.mergedFiles
+import com.linmengmeng.worktreemonitor.git.OverlapDetector
+import com.linmengmeng.worktreemonitor.git.OverlapItem
+import com.linmengmeng.worktreemonitor.git.WorktreeScanner
+import com.linmengmeng.worktreemonitor.service.DiffOpener
+import com.linmengmeng.worktreemonitor.settings.MonitorSettings
 import java.awt.BorderLayout
-import java.awt.FlowLayout
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.nio.file.Path
@@ -34,48 +40,24 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.zip.CRC32
 import javax.swing.DefaultListModel
-import javax.swing.JButton
-import javax.swing.JComboBox
-import javax.swing.JList
-import javax.swing.JMenuItem
 import javax.swing.JPopupMenu
-import javax.swing.JScrollPane
-import javax.swing.JSplitPane
-import javax.swing.JTable
-import javax.swing.JTabbedPane
-import javax.swing.ListCellRenderer
-import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.ListSelectionModel
 import javax.swing.SwingUtilities
 import javax.swing.Timer
-import javax.swing.table.AbstractTableModel
-import kotlin.io.path.readText
 
 /**
- * Agent Worktree Monitor 主面板:
- * 上:刷新工具栏(含自动刷新开关与间隔);中:Tab1 worktree 总览/文件明细、Tab2 跨 worktree 重叠;下:状态栏。
+ * Agent Worktree Monitor 主面板(SimpleToolWindowPanel 骨架,平台原生组件):
+ * 上:ActionToolbar(刷新 / 自动刷新开关 / 间隔下拉);中:Tab1 worktree 总览+文件明细(OnePixelSplitter)、
+ * Tab2 跨 worktree 重叠;下:状态栏。
  * 所有 git 命令在后台线程执行,结果回 EDT 更新;自动刷新采用轻量签名比对,状态未变化时跳过详细扫描。
+ * 着色全部走平台 FileStatus(JBColor 深浅主题自适应),空态走 StatusText,过滤走 SpeedSearch。
  */
-class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayout()), Disposable {
-
-    private data class WorktreeRow(
-        val info: WorktreeInfo,
-        val change: WorktreeChange?,
-        val error: String?
-    )
+class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), Disposable {
 
     private data class ScanResult(
         val rows: List<WorktreeRow>,
         val overlaps: List<OverlapItem>,
         val signature: String
-    )
-
-    /** 重叠表行:文件 × 涉及方(每方一行,双击直接打开该方 Diff) */
-    private data class OverlapRow(
-        val filePath: String,
-        val info: WorktreeInfo,
-        val change: WorktreeChange?,
-        val totalOwners: Int
     )
 
     private val scanner = WorktreeScanner()
@@ -93,10 +75,8 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
     private val fileTable = JBTable(fileTableModel)
     private val overlapTableModel = OverlapTableModel()
     private val overlapTable = JBTable(overlapTableModel)
-    private val refreshButton = JButton("刷新")
-    private val autoRefreshCheck = JBCheckBox("自动刷新")
-    private val intervalCombo = JComboBox(arrayOf(5, 10, 30, 60))
     private val statusLabel = JBLabel("未刷新")
+    private lateinit var actionToolbar: ActionToolbar
 
     private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
     private var lastWorktrees: List<WorktreeInfo> = emptyList()
@@ -104,58 +84,99 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
     private var autoTimer: Timer? = null
 
     init {
-        worktreeList.cellRenderer = WorktreeCellRenderer()
+        worktreeList.cellRenderer = WorktreeListRenderer()
         worktreeList.selectionMode = ListSelectionModel.SINGLE_SELECTION
+        worktreeList.fixedCellHeight = JBUI.scale(40)
+        worktreeList.setEmptyText("未刷新")
         worktreeList.addListSelectionListener { updateFileTable() }
+        ListSpeedSearch(worktreeList) { row -> row.info.branchDisplayName + " " + row.info.path }
 
         fileTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
-        fileTable.columnModel.getColumn(0).cellRenderer = FilePathCellRenderer()
+        fileTable.rowHeight = JBUI.scale(24)
+        fileTable.columnModel.getColumn(0).apply {
+            preferredWidth = 380
+            cellRenderer = FileTablePathCellRenderer(fileTableModel)
+        }
+        fileTable.columnModel.getColumn(1).apply {
+            preferredWidth = 100
+            cellRenderer = GrayedTextCellRenderer()
+        }
+        fileTable.columnModel.getColumn(2).apply {
+            preferredWidth = 110
+            cellRenderer = GrayedTextCellRenderer()
+        }
+        fileTable.columnModel.getColumn(3).apply {
+            preferredWidth = 60
+            cellRenderer = LineCountCellRenderer(added = true)
+        }
+        fileTable.columnModel.getColumn(4).apply {
+            preferredWidth = 60
+            cellRenderer = LineCountCellRenderer(added = false)
+        }
+        fileTable.emptyText.text = "选择左侧 worktree 查看明细"
         fileTable.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2) openSelectedFileDiff()
             }
         })
+        TableSpeedSearch(fileTable)
 
         overlapTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
-        overlapTable.columnModel.getColumn(0).cellRenderer = FilePathCellRenderer()
+        overlapTable.rowHeight = JBUI.scale(24)
+        overlapTable.columnModel.getColumn(0).apply {
+            preferredWidth = 340
+            cellRenderer = OverlapPathCellRenderer()
+        }
+        overlapTable.columnModel.getColumn(1).preferredWidth = 140
+        overlapTable.columnModel.getColumn(2).apply {
+            preferredWidth = 120
+            cellRenderer = OverlapStatusCellRenderer(overlapTableModel)
+        }
+        overlapTable.columnModel.getColumn(3).apply {
+            preferredWidth = 110
+            cellRenderer = GrayedTextCellRenderer()
+        }
+        overlapTable.emptyText.text = "无跨 worktree 重叠修改的文件"
         overlapTable.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2) openSelectedOverlapDiff()
             }
         })
+        TableSpeedSearch(overlapTable)
 
-        refreshButton.addActionListener { scheduleScan(light = false) }
-        autoRefreshCheck.isSelected = settings.autoRefreshEnabled
-        autoRefreshCheck.addActionListener {
-            settings.autoRefreshEnabled = autoRefreshCheck.isSelected
-            restartAutoRefresh()
+        val toolbarGroup = DefaultActionGroup(
+            RefreshAction({ refreshing.get() }) { scheduleScan(light = false) },
+            Separator.create(),
+            AutoRefreshToggleAction({ settings.autoRefreshEnabled }) { enabled ->
+                settings.autoRefreshEnabled = enabled
+                restartAutoRefresh()
+            },
+            IntervalComboBoxAction({ settings.autoRefreshIntervalSeconds }) { seconds ->
+                settings.autoRefreshIntervalSeconds = seconds
+                restartAutoRefresh()
+            }
+        )
+        actionToolbar = ActionManager.getInstance()
+            .createActionToolbar("AgentWorktreeMonitorToolbar", toolbarGroup, true)
+        actionToolbar.setTargetComponent(this)
+        setToolbar(actionToolbar.component)
+
+        val splitter = OnePixelSplitter(true, 0.45f).apply {
+            firstComponent = JBScrollPane(worktreeList)
+            secondComponent = JBScrollPane(fileTable)
         }
-        intervalCombo.selectedItem = settings.autoRefreshIntervalSeconds
-        intervalCombo.addActionListener {
-            val selected = intervalCombo.selectedItem as? Int ?: return@addActionListener
-            settings.autoRefreshIntervalSeconds = selected
-            restartAutoRefresh()
+        val tabs = JBTabbedPane().apply {
+            addTab("Worktrees", splitter)
+            addTab("重叠", JBScrollPane(overlapTable))
         }
 
-        val toolbar = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, 4, 2)).apply {
-            add(refreshButton)
-            add(autoRefreshCheck)
-            add(JBLabel("间隔(秒):"))
-            add(intervalCombo)
+        statusLabel.foreground = UIUtil.getContextHelpForeground()
+        statusLabel.border = JBUI.Borders.empty(2, 8)
+        val center = JBPanel<JBPanel<*>>(BorderLayout()).apply {
+            add(tabs, BorderLayout.CENTER)
+            add(statusLabel, BorderLayout.SOUTH)
         }
-
-        val listScroll: JScrollPane = JBScrollPane(worktreeList)
-        val tableScroll: JScrollPane = JBScrollPane(fileTable)
-        val splitPane = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, listScroll, tableScroll)
-        splitPane.resizeWeight = 0.45
-
-        val tabs = JTabbedPane()
-        tabs.addTab("Worktrees", splitPane)
-        tabs.addTab("重叠", JBScrollPane(overlapTable))
-
-        add(toolbar, BorderLayout.NORTH)
-        add(tabs, BorderLayout.CENTER)
-        add(statusLabel, BorderLayout.SOUTH)
+        setContent(center)
 
         ApplicationManager.getApplication().messageBus.connect(this).subscribe(
             ApplicationActivationListener.TOPIC,
@@ -180,8 +201,8 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
             return
         }
         if (!refreshing.compareAndSet(false, true)) return
-        refreshButton.isEnabled = false
         if (!light) statusLabel.text = "扫描中…"
+        SwingUtilities.invokeLater { updateToolbarActions() }
 
         ApplicationManager.getApplication().executeOnPooledThread {
             try {
@@ -199,9 +220,14 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
                 SwingUtilities.invokeLater { statusLabel.text = "扫描失败:$msg" }
             } finally {
                 refreshing.set(false)
-                SwingUtilities.invokeLater { refreshButton.isEnabled = true }
+                SwingUtilities.invokeLater { updateToolbarActions() }
             }
         }
+    }
+
+    /** 扫描起止时刷新工具栏(RefreshAction 的置灰依赖 presentation 更新,不主动刷会保持旧态;须在 EDT 调用) */
+    private fun updateToolbarActions() {
+        if (this::actionToolbar.isInitialized) actionToolbar.updateActionsImmediately()
     }
 
     private fun fullScan(projectDir: Path): ScanResult {
@@ -255,6 +281,7 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
             worktreeList.selectedIndex = 0
         }
         overlapTableModel.setRows(flattenOverlaps(result.rows, result.overlaps))
+        if (result.rows.isEmpty()) worktreeList.setEmptyText("未发现关联 worktree")
 
         thisLogger().info(
             "AgentWorktreeMonitor scanned ${result.rows.size} worktrees" +
@@ -276,9 +303,12 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
         val row = worktreeList.selectedValue
         if (row == null || row.change == null) {
             fileTableModel.setRows(emptyList())
+            fileTable.emptyText.text = if (row?.error != null) "该 worktree 扫描失败" else "选择左侧 worktree 查看明细"
             return
         }
-        fileTableModel.setRows(row.change.mergedFiles())
+        val files = row.change.mergedFiles()
+        fileTableModel.setRows(files)
+        fileTable.emptyText.text = if (files.isEmpty()) "该 worktree 无变更" else ""
     }
 
     // ---------- Diff ----------
@@ -325,31 +355,31 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
     // ---------- 基准分支右键菜单 ----------
 
     private fun createBaseBranchMenu(): JPopupMenu {
-        val menu = JPopupMenu()
+        val group = DefaultActionGroup()
         val selected = worktreeList.selectedValue
         if (selected == null) {
-            menu.add(JMenuItem("(请先选中一个 worktree)").apply { isEnabled = false })
-            return menu
+            group.add(LabelAction("(请先选中一个 worktree)"))
+            return popupMenu(group)
         }
         val current = settings.baseBranchFor(selected.info.path)
-        menu.add(JMenuItem(
-            if (current != null) "当前基准分支:$current" else "未显式配置(默认按主 worktree 分支推断)"
-        ).apply { isEnabled = false })
-
-        val popup = menu
-        val setItem = JMenuItem("设置基准分支…")
-        setItem.addActionListener { showBaseBranchChooser(selected) }
-        popup.add(setItem)
+        group.add(
+            LabelAction(
+                if (current != null) "当前基准分支:$current" else "未显式配置(默认按主 worktree 分支推断)"
+            )
+        )
+        group.add(Separator.getInstance())
+        group.add(CallbackAction("设置基准分支…") { showBaseBranchChooser(selected) })
         if (current != null) {
-            val clearItem = JMenuItem("清除配置(恢复默认推断)")
-            clearItem.addActionListener {
+            group.add(CallbackAction("清除配置(恢复默认推断)") {
                 settings.setBaseBranch(selected.info.path, null)
                 scheduleScan(light = false)
-            }
-            popup.add(clearItem)
+            })
         }
-        return menu
+        return popupMenu(group)
     }
+
+    private fun popupMenu(group: DefaultActionGroup): JPopupMenu =
+        ActionManager.getInstance().createActionPopupMenu("AgentWorktreeMonitorPopup", group).component
 
     private fun showBaseBranchChooser(row: WorktreeRow) {
         ApplicationManager.getApplication().executeOnPooledThread {
@@ -388,178 +418,5 @@ class MonitorPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLay
     override fun dispose() {
         autoTimer?.stop()
         autoTimer = null
-    }
-
-    // ---------- 渲染与表格模型 ----------
-
-    /**
-     * 文件路径列渲染:文件名加粗在前,目录灰色小字缀后,悬浮显示完整相对路径;
-     * 重命名行(模型值为 "旧路径 → 新路径")显示为 "新文件名 + 目录 + ← 旧路径"。
-     */
-    private class FilePathCellRenderer : DefaultTableCellRenderer() {
-
-        override fun getTableCellRendererComponent(
-            table: JTable?,
-            value: Any?,
-            isSelected: Boolean,
-            hasFocus: Boolean,
-            row: Int,
-            column: Int
-        ): java.awt.Component {
-            val c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column)
-            val full = value?.toString().orEmpty()
-            val oldPart: String?
-            val newPath: String
-            if (full.contains(" → ")) {
-                oldPart = full.substringBefore(" → ")
-                newPath = full.substringAfter(" → ")
-            } else {
-                oldPart = null
-                newPath = full
-            }
-            val slash = newPath.lastIndexOf('/')
-            val name = if (slash >= 0) newPath.substring(slash + 1) else newPath
-            val dir = if (slash > 0) newPath.substring(0, slash) else ""
-            text = buildString {
-                append("<html><b>").append(htmlEscape(name)).append("</b>")
-                if (dir.isNotEmpty()) {
-                    append(" <font color='gray' size='-2'>").append(htmlEscape(dir)).append("</font>")
-                }
-                if (oldPart != null) {
-                    append(" <font color='gray' size='-2'>← ").append(htmlEscape(oldPart)).append("</font>")
-                }
-                append("</html>")
-            }
-            toolTipText = full
-            return c
-        }
-
-        private fun htmlEscape(s: String): String =
-            s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    }
-
-    /** worktree 列表渲染:分支 + 基准 + 短 SHA/路径 + 未提交/已提交摘要 */
-    private class WorktreeCellRenderer : JBLabel(), ListCellRenderer<WorktreeRow> {
-
-        override fun getListCellRendererComponent(
-            list: JList<out WorktreeRow>,
-            value: WorktreeRow,
-            index: Int,
-            selected: Boolean,
-            hasFocus: Boolean
-        ): java.awt.Component {
-            val sb = StringBuilder("<html>")
-            sb.append("<b>").append(htmlEscape(value.info.branchDisplayName)).append("</b>")
-            if (value.info.isMainWorktree) sb.append(" <font color='gray'>(主目录)</font>")
-            if (value.info.isLocked) sb.append(" [locked]")
-            val change = value.change
-            if (change != null && change.baseBranch != null && !value.info.isMainWorktree) {
-                sb.append(" <font color='gray' size='-1'>(base: ").append(htmlEscape(change.baseBranch)).append(")</font>")
-            }
-            sb.append("<br><font color='gray'>").append(value.info.headShort).append("  ")
-                .append(htmlEscape(value.info.path)).append("</font>")
-            sb.append("<br>")
-            when {
-                change == null -> sb.append("<font color='red'>").append(htmlEscape(value.error ?: "读取失败"))
-                    .append("</font>")
-                else -> {
-                    if (!change.hasChanges) {
-                        sb.append("<font color='gray'>未提交变更:无</font>")
-                    } else {
-                        sb.append("<font color='#2E7D32'>未提交 ").append(change.files.size).append(" 文件  +")
-                            .append(change.addedLines).append(" / -").append(change.deletedLines).append("</font>")
-                        if (change.untrackedCount > 0) {
-                            sb.append(" <font color='gray'>(未跟踪 ").append(change.untrackedCount).append(")</font>")
-                        }
-                    }
-                    if (change.hasCommittedChanges) {
-                        sb.append("<br><font color='#1565C0'>已提交 ").append(change.commitCount).append(" commits  +")
-                            .append(change.committedAdded).append(" / -").append(change.committedDeleted)
-                            .append("</font>")
-                    }
-                }
-            }
-            sb.append("</html>")
-            text = sb.toString()
-            return this
-        }
-
-        private fun htmlEscape(s: String): String =
-            s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    }
-
-    /** 变更文件表模型:文件 / 状态 / 来源 / +行 / -行(已提交与未提交合并视图) */
-    private class FileTableModel : AbstractTableModel() {
-
-        private var rows: List<MergedFileChange> = emptyList()
-
-        fun setRows(files: List<MergedFileChange>) {
-            rows = files
-            fireTableDataChanged()
-        }
-
-        fun rowAt(index: Int): MergedFileChange? = rows.getOrNull(index)
-
-        override fun getRowCount(): Int = rows.size
-
-        override fun getColumnCount(): Int = 5
-
-        override fun getColumnName(column: Int): String =
-            arrayOf("文件", "状态", "来源", "+", "-")[column]
-
-        override fun isCellEditable(rowIndex: Int, columnIndex: Int): Boolean = false
-
-        override fun getValueAt(rowIndex: Int, columnIndex: Int): Any {
-            val row = rows[rowIndex]
-            return when (columnIndex) {
-                0 -> row.change?.oldPath?.let { "${row.change.oldPath} → ${row.path}" } ?: row.path
-                1 -> row.change?.statusText ?: "已提交"
-                2 -> when {
-                    row.committed && row.change != null -> "已提交+未提交"
-                    row.committed -> "已提交"
-                    else -> "未提交"
-                }
-                3 -> row.added.toString()
-                4 -> row.deleted.toString()
-                else -> ""
-            }
-        }
-    }
-
-    /** 重叠表模型:文件 / 分支 / 状态 / 另有几方 */
-    private class OverlapTableModel : AbstractTableModel() {
-
-        private var rows: List<OverlapRow> = emptyList()
-
-        fun setRows(rows: List<OverlapRow>) {
-            this.rows = rows
-            fireTableDataChanged()
-        }
-
-        fun rowAt(index: Int): OverlapRow? = rows.getOrNull(index)
-
-        override fun getRowCount(): Int = rows.size
-
-        override fun getColumnCount(): Int = 4
-
-        override fun getColumnName(column: Int): String =
-            arrayOf("文件", "涉及分支", "状态", "另有几方修改")[column]
-
-        override fun isCellEditable(rowIndex: Int, columnIndex: Int): Boolean = false
-
-        override fun getValueAt(rowIndex: Int, columnIndex: Int): Any {
-            val row = rows[rowIndex]
-            return when (columnIndex) {
-                0 -> row.filePath
-                1 -> row.info.branchDisplayName
-                2 -> when {
-                    row.change?.files?.any { it.path == row.filePath } == true -> "有未提交修改"
-                    row.change != null -> "已提交"
-                    else -> "未知"
-                }
-                3 -> (row.totalOwners - 1).toString()
-                else -> ""
-            }
-        }
     }
 }

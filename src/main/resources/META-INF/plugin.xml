@@ -8,6 +8,8 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
+    <!-- 平台 FileStatus 颜色(与内置 Git 变更窗口同源的着色),VCS 平台模块随所有 JetBrains IDE 发行 -->
+    <depends>com.intellij.modules.vcs</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <postStartupActivity implementation="com.linmengmeng.worktreemonitor.service.MonitorStartupActivity"/>
