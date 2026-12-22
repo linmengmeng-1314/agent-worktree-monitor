@@ -16,6 +16,7 @@ When several AI coding agents (Claude Code, Codex, OpenCode, ...) work in parall
 - File list: staged / unstaged / untracked layers plus "committed / uncommitted" source; renames shown as `new ← old`
 - **Cross-worktree overlap detection**: files modified by two or more worktrees are listed with all owners (Overlap tab); double-click opens the diff for that worktree
 - Double-click a file to open the native IDEA diff (uncommitted files vs HEAD, committed-only files vs the base branch)
+- **Native IDE look & feel**: platform file-status colors adapt to light/dark themes and follow the IDE's VCS color settings; file-type icons; type-to-filter on the worktree list and tables; empty-state hints; toolbar, tabs and splitter use platform components
 - **Auto refresh**: 5/10/30/60 s polling (default 10 s), lightweight signature comparison skips detailed scans when nothing changed; refreshes on window activation; can be disabled
 
 ## Requirements

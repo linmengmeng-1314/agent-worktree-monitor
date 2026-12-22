@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.6
+
+- UI: the tool window is rebuilt on native platform components — `SimpleToolWindowPanel` skeleton, icon `ActionToolbar` (refresh / auto-refresh toggle / interval combo), `JBTabbedPane`, one-pixel splitter, and an `ActionPopupMenu` for the right-click menu
+- UI: rendering switched from hand-built HTML to `SimpleColoredComponent` with platform `FileStatus` colors — light/dark theme aware and following the IDE's VCS color settings; file names carry type icons; +/- line counts are colored
+- UI: empty states via status text (no changes / no overlap / scan failed); type-to-filter (SpeedSearch) on the worktree list and both tables
+- The plugin now depends on the `com.intellij.modules.vcs` platform module (source of the shared file-status colors)
+
 ## 0.2.5
 
 - Compatibility: `since-build` lowered to 253 — the plugin now installs on IntelliJ IDEA 2025.3 and newer (previously required 2026.2+)
