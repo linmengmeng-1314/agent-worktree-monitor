@@ -7,6 +7,7 @@ import com.intellij.openapi.actionSystem.DataContext
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.ToggleAction
 import com.intellij.openapi.actionSystem.ex.ComboBoxAction
+import com.linmengmeng.worktreemonitor.AwmBundle
 import javax.swing.JComponent
 
 /**
@@ -18,7 +19,11 @@ import javax.swing.JComponent
 class RefreshAction(
     private val isRefreshing: () -> Boolean,
     private val onRefresh: () -> Unit
-) : AnAction("刷新", "重新扫描全部 worktree", AllIcons.Actions.Refresh) {
+) : AnAction(
+    AwmBundle.message("action.refresh"),
+    AwmBundle.message("action.refresh.description"),
+    AllIcons.Actions.Refresh
+) {
 
     override fun actionPerformed(e: AnActionEvent) = onRefresh()
 
@@ -31,7 +36,11 @@ class RefreshAction(
 class AutoRefreshToggleAction(
     private val isAutoRefresh: () -> Boolean,
     private val onToggle: (Boolean) -> Unit
-) : ToggleAction("自动刷新", "按设定间隔自动刷新;IDE 窗口激活时也会触发轻量刷新", AllIcons.Actions.Pause) {
+) : ToggleAction(
+    AwmBundle.message("action.auto.refresh"),
+    AwmBundle.message("action.auto.refresh.description"),
+    AllIcons.Actions.Pause
+) {
 
     override fun isSelected(e: AnActionEvent): Boolean = isAutoRefresh()
 
@@ -48,13 +57,13 @@ class IntervalComboBoxAction(
 ) : ComboBoxAction() {
 
     init {
-        setPopupTitle("自动刷新间隔(秒)")
+        setPopupTitle(AwmBundle.message("action.interval.popup.title"))
     }
 
     override fun createPopupActionGroup(button: JComponent, dataContext: DataContext): DefaultActionGroup {
         val group = DefaultActionGroup()
         for (seconds in intArrayOf(5, 10, 30, 60)) {
-            group.add(object : ToggleAction("${seconds}s") {
+            group.add(object : ToggleAction(AwmBundle.message("action.interval.seconds", seconds)) {
                 override fun isSelected(e: AnActionEvent) = currentInterval() == seconds
 
                 override fun setSelected(e: AnActionEvent, state: Boolean) {
@@ -66,7 +75,7 @@ class IntervalComboBoxAction(
     }
 
     override fun update(e: AnActionEvent) {
-        e.presentation.text = "间隔 ${currentInterval()}s"
+        e.presentation.text = AwmBundle.message("action.interval.text", currentInterval())
     }
 }
 

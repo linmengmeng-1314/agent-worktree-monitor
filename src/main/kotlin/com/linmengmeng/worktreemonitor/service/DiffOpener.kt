@@ -1,5 +1,6 @@
 package com.linmengmeng.worktreemonitor.service
 
+import com.linmengmeng.worktreemonitor.AwmBundle
 import com.linmengmeng.worktreemonitor.git.GitCommandExecutor
 import com.intellij.diff.DiffContentFactory
 import com.intellij.diff.DiffManager
@@ -38,7 +39,7 @@ class DiffOpener(
                     left,
                     right,
                     leftRef,
-                    "工作区"
+                    AwmBundle.message("diff.right.workspace")
                 )
                 DiffManager.getInstance().showDiff(project, request)
             }

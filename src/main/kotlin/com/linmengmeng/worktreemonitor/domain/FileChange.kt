@@ -1,31 +1,39 @@
 package com.linmengmeng.worktreemonitor.domain
 
+import com.linmengmeng.worktreemonitor.AwmBundle
+
 /** 文件变更类型(优先级:未跟踪 > 重命名 > 复制 > 新增 > 删除 > 类型变化 > 修改) */
 enum class FileStatus {
     ADDED, MODIFIED, DELETED, RENAMED, COPIED, UNTRACKED, TYPE_CHANGED, UNKNOWN;
 
     val displayText: String
-        get() = when (this) {
-            ADDED -> "Added"
-            MODIFIED -> "Modified"
-            DELETED -> "Deleted"
-            RENAMED -> "Renamed"
-            COPIED -> "Copied"
-            UNTRACKED -> "Untracked"
-            TYPE_CHANGED -> "Type changed"
-            UNKNOWN -> "Unknown"
-        }
+        get() = AwmBundle.message(
+            when (this) {
+                ADDED -> "file.status.added"
+                MODIFIED -> "file.status.modified"
+                DELETED -> "file.status.deleted"
+                RENAMED -> "file.status.renamed"
+                COPIED -> "file.status.copied"
+                UNTRACKED -> "file.status.untracked"
+                TYPE_CHANGED -> "file.status.type.changed"
+                UNKNOWN -> "file.status.unknown"
+            }
+        )
 }
 
 /** 状态展示文案:类型 + 层级标注(暂存/未暂存并存时标出) */
 val FileChange.statusText: String
     get() {
         val layers = buildList {
-            if (staged) add("暂存")
-            if (unstaged) add("未暂存")
-            if (untracked) add("未跟踪")
+            if (staged) add(AwmBundle.message("file.layer.staged"))
+            if (unstaged) add(AwmBundle.message("file.layer.unstaged"))
+            if (untracked) add(AwmBundle.message("file.layer.untracked"))
         }
-        return if (layers.size > 1) "${status.displayText}(${layers.joinToString("+")})" else status.displayText
+        return if (layers.size > 1) {
+            AwmBundle.message("file.status.with.layers", status.displayText, layers.joinToString("+"))
+        } else {
+            status.displayText
+        }
     }
 
 /**

@@ -4,6 +4,7 @@ import com.intellij.openapi.fileTypes.FileTypeManager
 import com.intellij.openapi.vcs.FileStatus as PlatformFileStatus
 import com.intellij.ui.ColoredTableCellRenderer
 import com.intellij.ui.SimpleTextAttributes
+import com.linmengmeng.worktreemonitor.AwmBundle
 import com.linmengmeng.worktreemonitor.domain.MergedFileChange
 import com.linmengmeng.worktreemonitor.domain.WorktreeChange
 import com.linmengmeng.worktreemonitor.domain.WorktreeInfo
@@ -152,7 +153,12 @@ class FileTableModel : AbstractTableModel() {
     override fun getColumnCount(): Int = 5
 
     override fun getColumnName(column: Int): String =
-        arrayOf("文件", "状态", "来源", "+", "-")[column]
+        arrayOf(
+            AwmBundle.message("table.column.file"),
+            AwmBundle.message("table.column.status"),
+            AwmBundle.message("table.column.source"),
+            "+", "-"
+        )[column]
 
     override fun isCellEditable(rowIndex: Int, columnIndex: Int): Boolean = false
 
@@ -160,11 +166,11 @@ class FileTableModel : AbstractTableModel() {
         val row = rows[rowIndex]
         return when (columnIndex) {
             0 -> row.change?.oldPath?.let { "${row.change.oldPath} → ${row.path}" } ?: row.path
-            1 -> row.change?.statusText ?: "已提交"
+            1 -> row.change?.statusText ?: AwmBundle.message("table.source.committed")
             2 -> when {
-                row.committed && row.change != null -> "已提交+未提交"
-                row.committed -> "已提交"
-                else -> "未提交"
+                row.committed && row.change != null -> AwmBundle.message("table.source.both")
+                row.committed -> AwmBundle.message("table.source.committed")
+                else -> AwmBundle.message("table.source.uncommitted")
             }
             3 -> row.added.toString()
             4 -> row.deleted.toString()
@@ -190,7 +196,12 @@ class OverlapTableModel : AbstractTableModel() {
     override fun getColumnCount(): Int = 4
 
     override fun getColumnName(column: Int): String =
-        arrayOf("文件", "涉及分支", "状态", "另有几方修改")[column]
+        arrayOf(
+            AwmBundle.message("table.column.file"),
+            AwmBundle.message("table.column.branch"),
+            AwmBundle.message("table.column.status"),
+            AwmBundle.message("table.column.other.worktrees")
+        )[column]
 
     override fun isCellEditable(rowIndex: Int, columnIndex: Int): Boolean = false
 
@@ -200,9 +211,9 @@ class OverlapTableModel : AbstractTableModel() {
             0 -> row.filePath
             1 -> row.info.branchDisplayName
             2 -> when {
-                row.change?.files?.any { it.path == row.filePath } == true -> "有未提交修改"
-                row.change != null -> "已提交"
-                else -> "未知"
+                row.change?.files?.any { it.path == row.filePath } == true -> AwmBundle.message("table.overlap.uncommitted")
+                row.change != null -> AwmBundle.message("table.overlap.committed")
+                else -> AwmBundle.message("table.overlap.unknown")
             }
             3 -> (row.totalOwners - 1).toString()
             else -> ""

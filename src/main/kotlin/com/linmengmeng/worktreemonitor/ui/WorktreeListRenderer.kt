@@ -5,6 +5,7 @@ import com.intellij.ui.SimpleColoredComponent
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.speedSearch.SpeedSearchUtil
 import com.intellij.util.ui.JBUI
+import com.linmengmeng.worktreemonitor.AwmBundle
 import com.linmengmeng.worktreemonitor.domain.WorktreeChange
 import com.linmengmeng.worktreemonitor.domain.WorktreeInfo
 import java.awt.BorderLayout
@@ -64,8 +65,12 @@ class WorktreeListRenderer : JPanel(BorderLayout()), ListCellRenderer<WorktreeRo
             SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES
         }
         line1.append(row.info.branchDisplayName, branchAttr)
-        if (row.info.isMainWorktree) line1.append("  (主目录)", SimpleTextAttributes.GRAYED_ATTRIBUTES)
-        if (row.info.isLocked) line1.append("  [locked]", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+        if (row.info.isMainWorktree) {
+            line1.append("  " + AwmBundle.message("list.main.worktree"), SimpleTextAttributes.GRAYED_ATTRIBUTES)
+        }
+        if (row.info.isLocked) {
+            line1.append("  " + AwmBundle.message("list.locked"), SimpleTextAttributes.GRAYED_ATTRIBUTES)
+        }
         val base = row.change?.baseBranch
         if (base != null && !row.info.isMainWorktree) {
             line1.append("  (base: $base)", SimpleTextAttributes.GRAYED_ATTRIBUTES)
@@ -76,22 +81,34 @@ class WorktreeListRenderer : JPanel(BorderLayout()), ListCellRenderer<WorktreeRo
         line2.clear()
         val change = row.change
         when {
-            change == null -> line2.append(row.error ?: "读取失败", SimpleTextAttributes.ERROR_ATTRIBUTES)
+            change == null -> line2.append(
+                row.error ?: AwmBundle.message("list.read.failed"),
+                SimpleTextAttributes.ERROR_ATTRIBUTES
+            )
             else -> {
                 if (!change.hasChanges) {
-                    line2.append("未提交变更:无", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                    line2.append(AwmBundle.message("list.no.uncommitted"), SimpleTextAttributes.GRAYED_ATTRIBUTES)
                 } else {
                     line2.append(
-                        "未提交 ${change.files.size} 文件  +${change.addedLines} / -${change.deletedLines}",
+                        AwmBundle.message(
+                            "list.uncommitted.summary",
+                            change.files.size, change.addedLines, change.deletedLines
+                        ),
                         ADDED_ATTRIBUTES
                     )
                     if (change.untrackedCount > 0) {
-                        line2.append("  (未跟踪 ${change.untrackedCount})", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                        line2.append(
+                            "  " + AwmBundle.message("list.untracked.count", change.untrackedCount),
+                            SimpleTextAttributes.GRAYED_ATTRIBUTES
+                        )
                     }
                 }
                 if (change.hasCommittedChanges) {
                     line2.append(
-                        "  已提交 ${change.commitCount} commits  +${change.committedAdded} / -${change.committedDeleted}",
+                        "  " + AwmBundle.message(
+                            "list.committed.summary",
+                            change.commitCount, change.committedAdded, change.committedDeleted
+                        ),
                         MODIFIED_ATTRIBUTES
                     )
                 }
