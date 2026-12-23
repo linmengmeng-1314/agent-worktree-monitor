@@ -15,6 +15,7 @@ import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.openapi.wm.IdeFrame
 import com.intellij.ui.ListSpeedSearch
 import com.intellij.ui.OnePixelSplitter
+import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.TableSpeedSearch
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
@@ -24,6 +25,7 @@ import com.intellij.ui.components.JBTabbedPane
 import com.intellij.ui.table.JBTable
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
+import com.linmengmeng.worktreemonitor.AwmBundle
 import com.linmengmeng.worktreemonitor.domain.FileStatus
 import com.linmengmeng.worktreemonitor.domain.MergedFileChange
 import com.linmengmeng.worktreemonitor.domain.WorktreeInfo
@@ -77,10 +79,13 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
     private val fileTable = JBTable(fileTableModel)
     private val overlapTableModel = OverlapTableModel()
     private val overlapTable = JBTable(overlapTableModel)
-    private val statusLabel = JBLabel("未刷新")
+    private val statusLabel = JBLabel(AwmBundle.message("panel.status.not.refreshed"))
     private lateinit var actionToolbar: ActionToolbar
 
-    private val refreshing = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** 扫描互斥与尾随重扫:扫描进行中的新请求不丢弃,置 pending 于本轮结束后立即补一轮轻量比对 */
+    private val scanLock = Any()
+    private var scanning = false
+    private var pendingRescan = false
     private var lastWorktrees: List<WorktreeInfo> = emptyList()
     private var lastSignature: String? = null
     private var autoTimer: Timer? = null
@@ -89,7 +94,7 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
         worktreeList.cellRenderer = WorktreeListRenderer()
         worktreeList.selectionMode = ListSelectionModel.SINGLE_SELECTION
         worktreeList.fixedCellHeight = JBUI.scale(40)
-        worktreeList.setEmptyText("未刷新")
+        worktreeList.setEmptyText(AwmBundle.message("panel.empty.not.refreshed"))
         worktreeList.addListSelectionListener { updateFileTable() }
         ListSpeedSearch(worktreeList) { row -> row.info.branchDisplayName + " " + row.info.path }
 
@@ -115,7 +120,7 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
             preferredWidth = 60
             cellRenderer = LineCountCellRenderer(added = false)
         }
-        fileTable.emptyText.text = "选择上方 worktree 查看明细"
+        setFileTableEmptyText(AwmBundle.message("panel.empty.select.worktree"))
         fileTable.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2) openSelectedFileDiff()
@@ -138,7 +143,7 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
             preferredWidth = 110
             cellRenderer = GrayedTextCellRenderer()
         }
-        overlapTable.emptyText.text = "无跨 worktree 重叠修改的文件"
+        overlapTable.emptyText.text = AwmBundle.message("panel.empty.no.overlap")
         overlapTable.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2) openSelectedOverlapDiff()
@@ -147,7 +152,7 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
         TableSpeedSearch(overlapTable)
 
         val toolbarGroup = DefaultActionGroup(
-            RefreshAction({ refreshing.get() }) { scheduleScan(light = false) },
+            RefreshAction({ scanning }) { scheduleScan(light = false) },
             Separator.create(),
             AutoRefreshToggleAction({ settings.autoRefreshEnabled }) { enabled ->
                 settings.autoRefreshEnabled = enabled
@@ -163,14 +168,15 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
         actionToolbar.setTargetComponent(this)
         setToolbar(actionToolbar.component)
 
-        // vertical=true 为上下堆叠(与 IDEA Commit 面板同构):上 worktree 列表 45%、下文件明细 55%
-        val splitter = OnePixelSplitter(true, 0.45f).apply {
+        // vertical=true 为上下堆叠(与 IDEA Commit 面板同构):上 worktree 列表 45%、下文件明细 55%;
+        // proportionKey 让平台按 PropertiesComponent 记忆用户拖动后的比例
+        val splitter = OnePixelSplitter(true, "AgentWorktreeMonitor.Split.Proportion", 0.45f).apply {
             firstComponent = JBScrollPane(worktreeList)
             secondComponent = JBScrollPane(fileTable)
         }
         val tabs = JBTabbedPane().apply {
-            addTab("Worktrees", splitter)
-            addTab("重叠", JBScrollPane(overlapTable))
+            addTab(AwmBundle.message("panel.tab.worktrees"), splitter)
+            addTab(AwmBundle.message("panel.tab.overlap"), JBScrollPane(overlapTable))
         }
 
         statusLabel.foreground = UIUtil.getContextHelpForeground()
@@ -200,32 +206,55 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
     private fun scheduleScan(light: Boolean) {
         val projectDir = project.basePath?.let { Path.of(it) }
         if (projectDir == null) {
-            statusLabel.text = "当前项目无本地目录,无法扫描"
+            statusLabel.text = AwmBundle.message("panel.status.no.project.dir")
             return
         }
-        if (!refreshing.compareAndSet(false, true)) return
-        if (!light) statusLabel.text = "扫描中…"
+        if (!tryBeginScan()) return
+        if (!light) statusLabel.text = AwmBundle.message("panel.status.scanning")
         SwingUtilities.invokeLater { updateToolbarActions() }
 
         ApplicationManager.getApplication().executeOnPooledThread {
+            var rerun = false
             try {
+                var proceed = true
                 if (light) {
                     val signature = computeSignature(projectDir)
-                    if (signature != null && signature == lastSignature) {
-                        return@executeOnPooledThread
-                    }
+                    if (signature != null && signature == lastSignature) proceed = false
                 }
-                val result = fullScan(projectDir)
-                SwingUtilities.invokeLater { updateUi(result, projectDir, light) }
+                if (proceed) {
+                    val result = fullScan(projectDir)
+                    SwingUtilities.invokeLater { updateUi(result, projectDir, light) }
+                }
             } catch (e: Exception) {
                 thisLogger().warn("AgentWorktreeMonitor 扫描失败", e)
                 val msg = e.message ?: e.javaClass.simpleName
-                SwingUtilities.invokeLater { statusLabel.text = "扫描失败:$msg" }
+                SwingUtilities.invokeLater { statusLabel.text = AwmBundle.message("panel.status.scan.failed", msg) }
             } finally {
-                refreshing.set(false)
+                rerun = endScan()
                 SwingUtilities.invokeLater { updateToolbarActions() }
             }
+            // 扫描期间有新请求被合并为一次尾随补扫;走轻量签名比对,无变化即止
+            if (rerun) scheduleScan(light = true)
         }
+    }
+
+    /** 扫描互斥:已在扫描中则登记 pending 并放弃本次;多入口(EDT/定时器/尾随)共用 */
+    private fun tryBeginScan(): Boolean = synchronized(scanLock) {
+        if (scanning) {
+            pendingRescan = true
+            false
+        } else {
+            scanning = true
+            true
+        }
+    }
+
+    /** 结束本轮并取回 pending 标记(为 true 时调用方须补扫一轮) */
+    private fun endScan(): Boolean = synchronized(scanLock) {
+        val rerun = pendingRescan
+        pendingRescan = false
+        scanning = false
+        rerun
     }
 
     /** 扫描起止时刷新工具栏(RefreshAction 的置灰依赖 presentation 更新,不主动刷会保持旧态;须在 EDT 调用) */
@@ -284,15 +313,22 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
             worktreeList.selectedIndex = 0
         }
         overlapTableModel.setRows(flattenOverlaps(result.rows, result.overlaps))
-        if (result.rows.isEmpty()) worktreeList.setEmptyText("未发现关联 worktree")
+        if (result.rows.isEmpty()) {
+            worktreeList.emptyText.clear().setText(AwmBundle.message("panel.empty.no.worktree"))
+                .appendSecondaryText(
+                    AwmBundle.message("panel.empty.rescan"),
+                    SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES
+                ) { scheduleScan(light = false) }
+        }
 
         thisLogger().info(
             "AgentWorktreeMonitor scanned ${result.rows.size} worktrees" +
                 ", overlaps=${result.overlaps.size}" + if (light) " (auto)" else ""
         )
         val time = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
-        val overlapPart = if (result.overlaps.isEmpty()) "" else " | 重叠 ${result.overlaps.size} 文件"
-        statusLabel.text = "$projectDir | ${result.rows.size} 个 worktree$overlapPart | $time"
+        val overlapPart =
+            if (result.overlaps.isEmpty()) "" else AwmBundle.message("panel.status.overlap", result.overlaps.size)
+        statusLabel.text = AwmBundle.message("panel.status.footer", projectDir, result.rows.size, overlapPart, time)
     }
 
     private fun flattenOverlaps(rows: List<WorktreeRow>, overlaps: List<OverlapItem>): List<OverlapRow> =
@@ -306,12 +342,24 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
         val row = worktreeList.selectedValue
         if (row == null || row.change == null) {
             fileTableModel.setRows(emptyList())
-            fileTable.emptyText.text = if (row?.error != null) "该 worktree 扫描失败" else "选择上方 worktree 查看明细"
+            setFileTableEmptyText(
+                if (row?.error != null) AwmBundle.message("panel.empty.scan.failed")
+                else AwmBundle.message("panel.empty.select.worktree")
+            )
             return
         }
         val files = row.change.mergedFiles()
         fileTableModel.setRows(files)
-        fileTable.emptyText.text = if (files.isEmpty()) "该 worktree 无变更" else ""
+        if (files.isEmpty()) setFileTableEmptyText(AwmBundle.message("panel.empty.no.changes"))
+        else fileTable.emptyText.clear()
+    }
+
+    /** 文件表空态:主文案 + "重新扫描"链接;先 clear 防止选择切换时 secondary 重复累积 */
+    private fun setFileTableEmptyText(primary: String) {
+        fileTable.emptyText.clear().setText(primary).appendSecondaryText(
+            AwmBundle.message("panel.empty.rescan"),
+            SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES
+        ) { scheduleScan(light = false) }
     }
 
     // ---------- Diff ----------
@@ -336,8 +384,8 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
         val change = merged.change
         if (change != null && (change.status == FileStatus.DELETED || change.status == FileStatus.RENAMED)) {
             Messages.showInfoMessage(
-                "删除/重命名文件的 Diff 对比将在后续版本支持",
-                "Agent Worktree Monitor"
+                AwmBundle.message("dialog.deleted.renamed.diff"),
+                AwmBundle.message("dialog.title")
             )
             return
         }
@@ -348,7 +396,7 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
             // 仅存在于已提交变更中:左侧用基准分支版本
             val base = wtRow.change?.baseBranch
             if (base == null) {
-                Messages.showInfoMessage("该 worktree 未配置基准分支,无法查看已提交变更 Diff", "Agent Worktree Monitor")
+                Messages.showInfoMessage(AwmBundle.message("dialog.no.base.branch"), AwmBundle.message("dialog.title"))
                 return
             }
             diffOpener.openDiff(worktreePath, merged.path, untracked = false, leftRef = base)
@@ -361,21 +409,22 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
         val group = DefaultActionGroup()
         val selected = worktreeList.selectedValue
         if (selected == null) {
-            group.add(LabelAction("(请先选中一个 worktree)"))
+            group.add(LabelAction(AwmBundle.message("action.select.worktree.first")))
             return popupMenu(group)
         }
-        group.add(CallbackAction("在 IDEA 新窗口打开") { openWorktreeInNewWindow(selected) })
+        group.add(CallbackAction(AwmBundle.message("action.open.in.new.window")) { openWorktreeInNewWindow(selected) })
         group.add(Separator.getInstance())
         val current = settings.baseBranchFor(selected.info.path)
         group.add(
             LabelAction(
-                if (current != null) "当前基准分支:$current" else "未显式配置(默认按主 worktree 分支推断)"
+                if (current != null) AwmBundle.message("action.current.base.branch", current)
+                else AwmBundle.message("action.base.branch.default")
             )
         )
         group.add(Separator.getInstance())
-        group.add(CallbackAction("设置基准分支…") { showBaseBranchChooser(selected) })
+        group.add(CallbackAction(AwmBundle.message("action.set.base.branch")) { showBaseBranchChooser(selected) })
         if (current != null) {
-            group.add(CallbackAction("清除配置(恢复默认推断)") {
+            group.add(CallbackAction(AwmBundle.message("action.clear.base.branch")) {
                 settings.setBaseBranch(selected.info.path, null)
                 scheduleScan(light = false)
             })
@@ -390,7 +439,10 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
     private fun openWorktreeInNewWindow(row: WorktreeRow) {
         val path = Path.of(row.info.path)
         if (!Files.isDirectory(path)) {
-            Messages.showInfoMessage("目录不存在:${row.info.path}", "Agent Worktree Monitor")
+            Messages.showInfoMessage(
+                AwmBundle.message("dialog.dir.not.found", row.info.path),
+                AwmBundle.message("dialog.title")
+            )
             return
         }
         ProjectUtil.openOrImport(path, projectToClose = null, forceOpenInNewFrame = true)
@@ -401,12 +453,12 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
             val branchList = scanner.listBranches(Path.of(row.info.path))
             SwingUtilities.invokeLater {
                 if (branchList.isEmpty()) {
-                    Messages.showInfoMessage("未获取到分支列表", "Agent Worktree Monitor")
+                    Messages.showInfoMessage(AwmBundle.message("dialog.no.branches"), AwmBundle.message("dialog.title"))
                     return@invokeLater
                 }
                 val chosen = Messages.showEditableChooseDialog(
-                    "为 ${row.info.branchDisplayName} 选择基准分支:",
-                    "设置基准分支",
+                    AwmBundle.message("dialog.choose.base.branch", row.info.branchDisplayName),
+                    AwmBundle.message("dialog.choose.base.branch.title"),
                     Messages.getQuestionIcon(),
                     branchList.toTypedArray(),
                     row.change?.baseBranch ?: branchList.firstOrNull(),
