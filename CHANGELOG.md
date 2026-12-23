@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7
+
+- Localization: the UI is now bilingual — English by default, Simplified Chinese when the IDE language is Chinese; all panel, menu, dialog, empty-state and status-bar texts moved to a resource bundle
+- Behavior: refresh requests arriving while a scan is running are no longer dropped — one follow-up lightweight rescan runs after the current scan finishes, so changes made mid-scan are picked up promptly
+- Polish: empty states offer a "Rescan" action link; the list/details splitter position is remembered across restarts
+
 ## 0.2.6
 
 - Feature: right-click a worktree to open it in a new IDEA window as a project — native commit / push / log stay one click away while the panel remains read-only

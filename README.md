@@ -18,7 +18,9 @@ When several AI coding agents (Claude Code, Codex, OpenCode, ...) work in parall
 - Double-click a file to open the native IDEA diff (uncommitted files vs HEAD, committed-only files vs the base branch)
 - **Open in a new window**: right-click a worktree to open it as a project in a separate IDEA frame — native commit / push / log stay one click away, while the panel itself remains read-only
 - **Native IDE look & feel**: platform file-status colors adapt to light/dark themes and follow the IDE's VCS color settings; file-type icons; type-to-filter on the worktree list and tables; empty-state hints; toolbar, tabs and splitter use platform components
-- **Auto refresh**: 5/10/30/60 s polling (default 10 s), lightweight signature comparison skips detailed scans when nothing changed; refreshes on window activation; can be disabled
+- **Auto refresh**: 5/10/30/60 s polling (default 10 s), lightweight signature comparison skips detailed scans when nothing changed; refreshes on window activation; can be disabled; requests arriving mid-scan are coalesced into one follow-up rescan
+- **Localized UI**: English by default, Simplified Chinese when the IDE language is set to Chinese
+- Polish: empty states offer a "Rescan" action link, and the list/details splitter position is remembered across restarts
 
 ## Screenshots
 
