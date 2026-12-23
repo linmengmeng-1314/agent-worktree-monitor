@@ -115,7 +115,7 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
             preferredWidth = 60
             cellRenderer = LineCountCellRenderer(added = false)
         }
-        fileTable.emptyText.text = "选择左侧 worktree 查看明细"
+        fileTable.emptyText.text = "选择上方 worktree 查看明细"
         fileTable.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2) openSelectedFileDiff()
@@ -306,7 +306,7 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
         val row = worktreeList.selectedValue
         if (row == null || row.change == null) {
             fileTableModel.setRows(emptyList())
-            fileTable.emptyText.text = if (row?.error != null) "该 worktree 扫描失败" else "选择左侧 worktree 查看明细"
+            fileTable.emptyText.text = if (row?.error != null) "该 worktree 扫描失败" else "选择上方 worktree 查看明细"
             return
         }
         val files = row.change.mergedFiles()
