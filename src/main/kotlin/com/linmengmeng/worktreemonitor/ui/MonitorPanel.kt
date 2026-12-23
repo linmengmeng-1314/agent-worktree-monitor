@@ -161,6 +161,7 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
         actionToolbar.setTargetComponent(this)
         setToolbar(actionToolbar.component)
 
+        // vertical=true 为上下堆叠(与 IDEA Commit 面板同构):上 worktree 列表 45%、下文件明细 55%
         val splitter = OnePixelSplitter(true, 0.45f).apply {
             firstComponent = JBScrollPane(worktreeList)
             secondComponent = JBScrollPane(fileTable)
