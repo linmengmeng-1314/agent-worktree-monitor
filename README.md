@@ -20,6 +20,16 @@ When several AI coding agents (Claude Code, Codex, OpenCode, ...) work in parall
 - **Native IDE look & feel**: platform file-status colors adapt to light/dark themes and follow the IDE's VCS color settings; file-type icons; type-to-filter on the worktree list and tables; empty-state hints; toolbar, tabs and splitter use platform components
 - **Auto refresh**: 5/10/30/60 s polling (default 10 s), lightweight signature comparison skips detailed scans when nothing changed; refreshes on window activation; can be disabled
 
+## Screenshots
+
+| Overview (dark theme) | Double-click opens the native diff |
+| --- | --- |
+| <img src="screenshots/overview-dark.png" width="440" alt="Worktree overview in dark theme: branch list on top, changed files below"/> | <img src="screenshots/diff-view.png" width="440" alt="Double-click a file to open the native IDEA diff"/> |
+
+Right-click a worktree to open it in a new IDEA window or configure its base branch:
+
+<img src="screenshots/context-menu.png" width="720" alt="Worktree context menu with open-in-new-window and base-branch actions"/>
+
 ## Requirements
 
 - IntelliJ IDEA 2025.3+ (build 253+), Community or Ultimate

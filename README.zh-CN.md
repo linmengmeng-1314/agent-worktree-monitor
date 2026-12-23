@@ -20,6 +20,16 @@ IntelliJ IDEA 插件:多 Agent Git Worktree 代码变更监控面板。
 - **原生观感**:着色采用平台 FileStatus 色(深浅主题自适应,跟随 IDE 的 VCS 颜色自定义),文件带类型图标,列表/表格支持直接打字过滤,空数据有状态提示;工具栏 / 标签页 / 分割线均为平台原生组件
 - **自动刷新**:默认 10 秒轮询(5/10/30/60 可选),轻量签名比对、状态未变化不执行详细扫描;IDEA 窗口激活时触发一次;可关闭
 
+## 截图
+
+| 总览(深色主题) | 双击文件打开原生 Diff |
+| --- | --- |
+| <img src="screenshots/overview-dark.png" width="440" alt="深色主题下的总览:上方分支列表,下方变更文件明细"/> | <img src="screenshots/diff-view.png" width="440" alt="双击文件打开 IDEA 原生 Diff"/> |
+
+右键 worktree 可在 IDEA 新窗口打开,或配置基准分支:
+
+<img src="screenshots/context-menu.png" width="720" alt="worktree 右键菜单:在 IDEA 新窗口打开 / 基准分支配置"/>
+
 ## 环境要求
 
 - IntelliJ IDEA 2025.3+(build 253+),Community / Ultimate 均可
