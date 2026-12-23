@@ -1,5 +1,6 @@
 package com.linmengmeng.worktreemonitor.ui
 
+import com.intellij.ide.impl.ProjectUtil
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionToolbar
@@ -35,6 +36,7 @@ import com.linmengmeng.worktreemonitor.settings.MonitorSettings
 import java.awt.BorderLayout
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -69,7 +71,7 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
 
     /** 右键菜单依赖当前选中项,须在弹出时动态构建;init 时赋值一次会永远读到空选中 */
     private val worktreeList: JBList<WorktreeRow> = object : JBList<WorktreeRow>(worktreeListModel) {
-        override fun getComponentPopupMenu(): JPopupMenu = createBaseBranchMenu()
+        override fun getComponentPopupMenu(): JPopupMenu = createWorktreeMenu()
     }
     private val fileTableModel = FileTableModel()
     private val fileTable = JBTable(fileTableModel)
@@ -353,15 +355,17 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
         }
     }
 
-    // ---------- 基准分支右键菜单 ----------
+    // ---------- 右键菜单(在 IDEA 打开 / 基准分支配置) ----------
 
-    private fun createBaseBranchMenu(): JPopupMenu {
+    private fun createWorktreeMenu(): JPopupMenu {
         val group = DefaultActionGroup()
         val selected = worktreeList.selectedValue
         if (selected == null) {
             group.add(LabelAction("(请先选中一个 worktree)"))
             return popupMenu(group)
         }
+        group.add(CallbackAction("在 IDEA 新窗口打开") { openWorktreeInNewWindow(selected) })
+        group.add(Separator.getInstance())
         val current = settings.baseBranchFor(selected.info.path)
         group.add(
             LabelAction(
@@ -381,6 +385,16 @@ class MonitorPanel(private val project: Project) : SimpleToolWindowPanel(true), 
 
     private fun popupMenu(group: DefaultActionGroup): JPopupMenu =
         ActionManager.getInstance().createActionPopupMenu("AgentWorktreeMonitorPopup", group).component
+
+    /** 在独立 IDEA 窗口打开该 worktree(作为工程),提交/推送/log 走原生 UI;面板本体保持只读 */
+    private fun openWorktreeInNewWindow(row: WorktreeRow) {
+        val path = Path.of(row.info.path)
+        if (!Files.isDirectory(path)) {
+            Messages.showInfoMessage("目录不存在:${row.info.path}", "Agent Worktree Monitor")
+            return
+        }
+        ProjectUtil.openOrImport(path, projectToClose = null, forceOpenInNewFrame = true)
+    }
 
     private fun showBaseBranchChooser(row: WorktreeRow) {
         ApplicationManager.getApplication().executeOnPooledThread {

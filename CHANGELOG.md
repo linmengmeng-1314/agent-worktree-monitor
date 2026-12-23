@@ -2,6 +2,7 @@
 
 ## 0.2.6
 
+- Feature: right-click a worktree to open it in a new IDEA window as a project — native commit / push / log stay one click away while the panel remains read-only
 - UI: the tool window is rebuilt on native platform components — `SimpleToolWindowPanel` skeleton, icon `ActionToolbar` (refresh / auto-refresh toggle / interval combo), `JBTabbedPane`, one-pixel splitter, and an `ActionPopupMenu` for the right-click menu
 - UI: rendering switched from hand-built HTML to `SimpleColoredComponent` with platform `FileStatus` colors — light/dark theme aware and following the IDE's VCS color settings; file names carry type icons; +/- line counts are colored
 - UI: empty states via status text (no changes / no overlap / scan failed); type-to-filter (SpeedSearch) on the worktree list and both tables
